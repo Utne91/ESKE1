@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Biologi Escape Room</title>
+    
+    <!-- Biblioteker for å kjøre React rett i nettleseren -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS for design -->
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans">
+    
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useMemo, useCallback } = React;
+
+        // --- OPPGAVEDATA OG INNHOLD ---
+        const R1_TARGETS = [
+          { id: 'dna', emoji: '🧬', name: 'Arvestoff (DNA)' },
+          { id: 'microbe', emoji: '🦠', name: 'En enkelt celle' },
+          { id: 'blood', emoji: '🩸', name: 'Blodcelle' },
+          { id: 'microscope', emoji: '🔬', name: 'Mikroskop' },
+          { id: 'petri', emoji: '🧫', name: 'Petriskål' }
+        ];
+
+        const DISTRACTORS = ['💧','🔴','🎈','🍷','🔭','🧶','🪢','🐛','💊','💉','🩺','🩹','🧪','🌡️','🍕','🚗','⚽','🎸','🐱','🚀','🍔','📱','💡','🏀','🍎','🍌','🍉','🍇','🍓','🍒','🍑','🥭','🍍','🥥','🥝','🍅','🍆','🥑','🥦','🥬','🥒','🌶','🌽','🥕','🥔','🍠','🥐','🍞','🥖','🥨','🧀','🥚','🍳','🥞','🥓','🥩','🍗','🍖','🌭','🍔','🍟','🍕','🥪','🥙','🧆','🌮','🌯','🥗','🥘','🥫','🍝','🍜','🍲','🍛','🍣','🍱','🥟','🦪','🍤','🍙','🍚','🍘','🍥','🥠','🥮','🍢','🍡','🍧','🍨','🍦','🥧','🧁','🍰','🎂','🍮','🍭','🍬','🍫','🍿','🍩','🍪','🌰','🥜','🍯','🥛','🍼','☕','🍵','🧃','🥤','🍶','🍺','🍻','🥂','🍷','🥃','🍸','🍹','🧉','🍾','🧊','🥄','🍴','🍽','🥣','🥡','🥢','🧂'];
+
+        const QUIZ_QUESTIONS = [
+          { q: "Hva er den minste levende enheten som finnes?", options: ["Et organ", "En celle", "Et molekyl", "Et vev"], correct: "En celle" },
+          { q: "Hvor finner vi arvestoffet i en celle?", options: ["I cellemembranen", "I cytoplasma", "I cellekjernen", "I reseptorene"], correct: "I cellekjernen" },
+          { q: "Hva er funksjonen til en reseptor i cellemembranen?", options: ["Lage energi", "Frakte vann", "Motta signalmolekyler", "Bryte ned avfall"], correct: "Motta signalmolekyler" },
+          { q: "Hva kalles den lange utstikkeren som nervecellen bruker til å sende signaler?", options: ["Dendritt", "Akson", "Cellekropp", "Synapse"], correct: "Akson" },
+          { q: "Hvilke to hoveddeler deles nervesystemet inn i?", options: ["Hjernen og ryggmargen", "Det store og det lille", "Sentralnervesystemet og det perifere", "Nerver og muskler"], correct: "Sentralnervesystemet og det perifere" },
+          { q: "Hva er en refleks?", options: ["En langsom tanke", "En automatisk reaksjon", "Noe man styrer med viljen", "Et hormon i blodet"], correct: "En automatisk reaksjon" },
+          { q: "Hva kalles organene som spesialiserer seg på å produsere hormoner?", options: ["Muskler", "Kjertler", "Nerver", "Blodårer"], correct: "Kjertler" },
+          { q: "Hvilken kjertel ligger i hjernen og styrer mange av de andre hormonkjertlene?", options: ["Hypofysen", "Skjoldbruskkjertelen", "Binyrene", "Bukspyttkjertelen"], correct: "Hypofysen" },
+          { q: "Hvilket hormon skilles ut av bukspyttkjertelen for å senke blodsukkeret?", options: ["Adrenalin", "Glukagon", "Tyroksin", "Insulin"], correct: "Insulin" },
+          { q: "Hva gjør hormonet Adrenalin i kroppen?", options: ["Gjør at vi sover bedre", "Får kroppen til å fordøye mat raskere", "Gjør kroppen klar til å takle stress og fare", "Senker pulsen"], correct: "Gjør kroppen klar til å takle stress og fare" }
+        ];
+
+        function App() {
+          const [view, setView] = useState('intro');
+          const [timeLeft, setTimeLeft] = useState(40 * 60);
+          const [unlockedRooms, setUnlockedRooms] = useState({ r1: false, r2: false, r3: false });
+          const [codes, setCodes] = useState({ r1: '', r2: '', r3: '' });
+          const [penaltyFlash, setPenaltyFlash] = useState(false);
+
+          useEffect(() => {
+            if (view === 'intro' || view === 'win' || view === 'lose') return;
+            const timer = setInterval(() => {
+              setTimeLeft((prev) => {
+                if (prev <= 1) { setView('lose'); return 0; }
+                return prev - 1;
+              });
+            }, 1000);
+            return () => clearInterval(timer);
+          }, [view]);
+
+          const applyPenalty = useCallback((seconds) => {
+            setTimeLeft(prev => Math.max(0, prev - seconds));
+            setPenaltyFlash(true);
+            setTimeout(() => setPenaltyFlash(false), 500);
+          }, []);
+
+          const formatTime = (seconds) => {
+            const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+            const s = (seconds % 60).toString().padStart(2, '0');
+            return `${m}:${s}`;
+          };
+
+          return (
+            <div className={`min-h-screen font-sans transition-colors duration-300 ${penaltyFlash ? 'bg-red-900' : 'bg-slate-900'}`}>
+              
+              <header className="bg-slate-950 border-b border-slate-800 p-4 flex justify-between items-center shadow-lg sticky top-0 z-50">
+                <div className="flex items-center gap-3">
+                  <span className="text-3xl">🛡️</span>
+                  <h1 className="text-xl font-bold tracking-wider hidden sm:block">BIO-LAB ESCAPE</h1>
+                </div>
+                
+                {view !== 'intro' && view !== 'win' && view !== 'lose' && (
+                  <div className="flex items-center gap-6">
+                    <div className={`flex items-center gap-2 text-2xl font-mono px-4 py-1 rounded bg-slate-800 border ${timeLeft < 300 ? 'text-red-500 border-red-500 animate-pulse' : 'text-emerald-400 border-slate-700'}`}>
+                      <span>⏱️</span>
+                      {formatTime(timeLeft)}
+                    </div>
+                  </div>
+                )}
+              </header>
+
+              <main className="max-w-4xl mx-auto p-4 sm:p-6 lg:p-8">
+                {view === 'intro' && <IntroView setView={setView} />}
+                {view === 'room1' && <Room1Leting onComplete={(code) => { setCodes(c => ({...c, r1: code})); setUnlockedRooms(u => ({...u, r1: true})); setView('hub'); }} applyPenalty={applyPenalty} onBack={() => setView('hub')} />}
+                {view === 'room2' && <Room2Snake onComplete={(code) => { setCodes(c => ({...c, r2: code})); setUnlockedRooms(u => ({...u, r2: true})); setView('hub'); }} applyPenalty={applyPenalty} onBack={() => setView('hub')} />}
+                {view === 'room3' && <Room3Quiz onComplete={(code) => { setCodes(c => ({...c, r3: code})); setUnlockedRooms(u => ({...u, r3: true})); setView('hub'); }} applyPenalty={applyPenalty} onBack={() => setView('hub')} />}
+                {view === 'hub' && <HubView setView={setView} unlockedRooms={unlockedRooms} codes={codes} />}
+                {view === 'final' && <FinalRoom codes={codes} onWin={() => setView('win')} setView={setView} />}
+                {view === 'win' && <WinView timeLeft={timeLeft} formatTime={formatTime} />}
+                {view === 'lose' && <LoseView />}
+              </main>
+            </div>
+          );
+        }
+
+        function IntroView({ setView }) {
+          return (
+            <div className="bg-slate-800 rounded-xl p-8 border border-slate-700 shadow-2xl mt-10">
+              <h2 className="text-4xl font-bold text-emerald-400 mb-6 border-b border-slate-700 pb-4">Systemadvarsel: Nedsmelting nært forestående!</h2>
+              <p className="text-lg mb-4 leading-relaxed">
+                Velkommen til Professor Synapses topphemmelige biologilaboratorium. Uheldigvis har det skjedd en feil i sikkerhetssystemet, og dørene har låst seg. Laboratoriet vil selvdestruere om nøyaktig <strong className="text-emerald-400">40 minutter</strong>.
+              </p>
+              <p className="text-lg mb-6 leading-relaxed">
+                For å komme dere ut, må dere bryte dere inn i hoveddatamaskinen. Den krever tre unike passord. Passordene finner dere ved å løse biologiske utfordringer i laboratoriets tre sektorer: <strong>Celle-laben</strong>, <strong>Nervesenteret</strong> og <strong>Hormonkammeret</strong>.
+              </p>
+              
+              <div className="bg-slate-900 p-4 rounded-lg border border-slate-700 mb-8">
+                <h3 className="font-bold text-red-400 mb-2 flex items-center gap-2"><span>⚠️</span> Viktig informasjon til deltakerne:</h3>
+                <ul className="list-disc pl-6 space-y-2 text-slate-300">
+                  <li>Dere må bruke kunnskapen fra tekstene dere har lest (Celler, Nervesystem, Hormonsystem).</li>
+                  <li>Dere kan løse rommene i hvilken som helst rekkefølge.</li>
+                  <li>Gjetting og feil i oppgavene gir nådeløs <strong>tidsstraff</strong>! Tenk og samarbeid før dere trykker.</li>
+                  <li>Skriv ned passordene dere finner underveis, dere trenger dem til slutt!</li>
+                </ul>
+              </div>
+
+              <button 
+                onClick={() => setView('hub')}
+                className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-4 px-8 rounded-lg shadow-lg transform hover:scale-105 transition-all flex items-center justify-center gap-3 text-xl"
+              >
+                Start Oppdraget <span>➡️</span>
+              </button>
+            </div>
+          );
+        }
+
+        function HubView({ setView, unlockedRooms, codes }) {
+          return (
+            <div className="mt-8">
+              <h2 className="text-3xl font-bold text-white mb-8 text-center">Laboratoriets Sektorer</h2>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
+                
+                <div className={`relative p-6 rounded-xl border-2 transition-all ${unlockedRooms.r1 ? 'bg-slate-900 border-emerald-500' : 'bg-slate-800 border-slate-600 hover:border-emerald-400 cursor-pointer'}`}
+                     onClick={() => !unlockedRooms.r1 && setView('room1')}>
+                  {unlockedRooms.r1 && <div className="absolute -top-3 -right-3 bg-slate-900 rounded-full"><span className="text-3xl text-emerald-500">✅</span></div>}
+                  <div className="text-4xl mb-4">🔬</div>
+                  <h3 className="text-xl font-bold mb-2">Sektor 1: Celler</h3>
+                  <p className="text-slate-400 text-sm mb-4">Finn de skjulte objektene i celle-laben.</p>
+                  {unlockedRooms.r1 ? <p className="text-emerald-400 font-mono bg-slate-950 p-2 rounded text-center">Kode: {codes.r1}</p> : <button className="w-full bg-slate-700 hover:bg-slate-600 py-2 rounded font-semibold text-sm">Start Sektor</button>}
+                </div>
+
+                <div className={`relative p-6 rounded-xl border-2 transition-all ${unlockedRooms.r2 ? 'bg-slate-900 border-emerald-500' : 'bg-slate-800 border-slate-600 hover:border-emerald-400 cursor-pointer'}`}
+                     onClick={() => !unlockedRooms.r2 && setView('room2')}>
+                  {unlockedRooms.r2 && <div className="absolute -top-3 -right-3 bg-slate-900 rounded-full"><span className="text-3xl text-emerald-500">✅</span></div>}
+                  <div className="text-4xl mb-4">⚡</div>
+                  <h3 className="text-xl font-bold mb-2">Sektor 2: Nervesystem</h3>
+                  <p className="text-slate-400 text-sm mb-4">Styr nerveimpulsen gjennom aksonet.</p>
+                  {unlockedRooms.r2 ? <p className="text-emerald-400 font-mono bg-slate-950 p-2 rounded text-center">Kode: {codes.r2}</p> : <button className="w-full bg-slate-700 hover:bg-slate-600 py-2 rounded font-semibold text-sm">Start Sektor</button>}
+                </div>
+
+                <div className={`relative p-6 rounded-xl border-2 transition-all ${unlockedRooms.r3 ? 'bg-slate-900 border-emerald-500' : 'bg-slate-800 border-slate-600 hover:border-emerald-400 cursor-pointer'}`}
+                     onClick={() => !unlockedRooms.r3 && setView('room3')}>
+                  {unlockedRooms.r3 && <div className="absolute -top-3 -right-3 bg-slate-900 rounded-full"><span className="text-3xl text-emerald-500">✅</span></div>}
+                  <div className="text-4xl mb-4">🩸</div>
+                  <h3 className="text-xl font-bold mb-2">Sektor 3: Hormoner</h3>
+                  <p className="text-slate-400 text-sm mb-4">Knekk kodene i kjertel-quizen.</p>
+                  {unlockedRooms.r3 ? <p className="text-emerald-400 font-mono bg-slate-950 p-2 rounded text-center">Kode: {codes.r3}</p> : <button className="w-full bg-slate-700 hover:bg-slate-600 py-2 rounded font-semibold text-sm">Start Sektor</button>}
+                </div>
+              </div>
+
+              <div className="flex justify-center">
+                <button 
+                  onClick={() => setView('final')}
+                  className={`py-4 px-12 rounded-xl text-xl font-bold flex items-center gap-3 transition-all ${unlockedRooms.r1 && unlockedRooms.r2 && unlockedRooms.r3 ? 'bg-red-600 hover:bg-red-500 text-white shadow-red-500/50 shadow-lg animate-bounce' : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'}`}
+                >
+                  <span>🔑</span> Lås opp Hoveddatamaskinen
+                </button>
+              </div>
+              {(!unlockedRooms.r1 || !unlockedRooms.r2 || !unlockedRooms.r3) && (
+                <p className="text-center text-slate-500 mt-4">Du må samle alle tre passordene først.</p>
+              )}
+            </div>
+          );
+        }
+
+        function Room1Leting({ onComplete, applyPenalty, onBack }) {
+          const [foundItems, setFoundItems] = useState([]);
+          const items = useMemo(() => {
+            let result = [];
+            R1_TARGETS.forEach(t => { result.push({ ...t, isTarget: true, x: Math.random() * 85 + 5, y: Math.random() * 85 + 5, rot: Math.random() * 360, zIndex: 10 }); });
+            for(let i=0; i<400; i++) {
+              const randomEmoji = DISTRACTORS[Math.floor(Math.random() * DISTRACTORS.length)];
+              result.push({ id: `dist_${i}`, emoji: randomEmoji, isTarget: false, x: Math.random() * 95, y: Math.random() * 95, rot: Math.random() * 360, zIndex: 1 });
+            }
+            return result.sort(() => Math.random() - 0.5);
+          }, []);
+
+          const handleItemClick = (item) => {
+            if (item.isTarget) {
+              if (!foundItems.includes(item.id)) {
+                const newFound = [...foundItems, item.id];
+                setFoundItems(newFound);
+                if (newFound.length === R1_TARGETS.length) {
+                  setTimeout(() => { alert("Gratulerer! Du fant alle de biologiske komponentene."); onComplete("CELLEMEMBRAN"); }, 500);
+                }
+              }
+            } else {
+              applyPenalty(30); 
+            }
+          };
+
+          return (
+            <div className="bg-slate-800 rounded-xl p-6 border border-slate-700">
+              <button onClick={onBack} className="text-slate-400 hover:text-white mb-4 flex items-center gap-2 transition-colors">⬅ Tilbake til Sektorene</button>
+              <h2 className="text-3xl font-bold text-emerald-400 mb-4 flex items-center gap-3"><span className="text-4xl">🔬</span> Sektor 1: Celle-laben</h2>
+              <p className="mb-6 text-slate-300 bg-slate-900 p-4 rounded-lg border border-slate-700">
+                Laben er et rot! Finn disse fem spesifikke objektene for å få det første passordet. De ligger fritt, men er gjemt i kaoset. Se nøye etter!
+                <br/><span className="text-red-400 font-bold">Advarsel:</span> Trykker du på feil objekt aktiveres sikkerhetssystemet og du får 30 sekunder tidsstraff!
+              </p>
+              
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-6">
+                {R1_TARGETS.map(t => {
+                  const isFound = foundItems.includes(t.id);
+                  return (
+                    <div key={t.id} className={`p-2 rounded text-center border ${isFound ? 'bg-emerald-900 border-emerald-500 opacity-50' : 'bg-slate-700 border-slate-600'}`}>
+                      <div className="text-2xl mb-1">{t.emoji}</div>
+                      <div className="text-xs font-semibold">{t.name}</div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="relative w-full h-[60vh] bg-slate-950 rounded-xl border-2 border-slate-700 overflow-hidden shadow-inner cursor-crosshair">
+                {items.map((item, idx) => {
+                  const isFound = item.isTarget && foundItems.includes(item.id);
+                  if (isFound) return null; 
+                  return (
+                    <div key={idx} onClick={() => handleItemClick(item)} className={`absolute text-xl sm:text-2xl transition-transform hover:scale-125 select-none ${item.isTarget ? 'cursor-pointer' : ''}`} style={{ left: `${item.x}%`, top: `${item.y}%`, transform: `rotate(${item.rot}deg)`, zIndex: item.zIndex }}>
+                      {item.emoji}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        }
+
+        const GRID_SIZE = 20;
+        function Room2Snake({ onComplete, applyPenalty, onBack }) {
+          const [snake, setSnake] = useState([{ x: 10, y: 10 }]);
+          const [food, setFood] = useState({ x: 5, y: 5 });
+          const [dir, setDir] = useState({ x: 0, y: -1 });
+          const nextDirRef = useRef({ x: 0, y: -1 });
+          const [isPlaying, setIsPlaying] = useState(false);
+          const [gameOver, setGameOver] = useState(false);
+          const [score, setScore] = useState(0);
+          const WIN_SCORE = 35; 
+
+          const spawnFood = useCallback((currentSnake) => {
+            let newFood;
+            let isOccupied = true;
+            while (isOccupied) {
+              newFood = { x: Math.floor(Math.random() * GRID_SIZE), y: Math.floor(Math.random() * GRID_SIZE) };
+              isOccupied = currentSnake.some(seg => seg.x === newFood.x && seg.y === newFood.y);
+            }
+            return newFood;
+          }, []);
+
+          const startGame = () => {
+            setSnake([{ x: 10, y: 10 }]); setDir({ x: 0, y: -1 }); nextDirRef.current = { x: 0, y: -1 };
+            setScore(0); setGameOver(false); setFood(spawnFood([{ x: 10, y: 10 }])); setIsPlaying(true);
+          };
+
+          useEffect(() => { if (gameOver) { setIsPlaying(false); applyPenalty(120); } }, [gameOver, applyPenalty]);
+
+          useEffect(() => {
+            const handleKeyDown = (e) => {
+              if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
+              const currentDir = nextDirRef.current;
+              switch (e.key) {
+                case 'ArrowUp': if (currentDir.y !== 1) nextDirRef.current = { x: 0, y: -1 }; break;
+                case 'ArrowDown': if (currentDir.y !== -1) nextDirRef.current = { x: 0, y: 1 }; break;
+                case 'ArrowLeft': if (currentDir.x !== 1) nextDirRef.current = { x: -1, y: 0 }; break;
+                case 'ArrowRight': if (currentDir.x !== -1) nextDirRef.current = { x: 1, y: 0 }; break;
+              }
+            };
+            window.addEventListener('keydown', handleKeyDown, { passive: false });
+            return () => window.removeEventListener('keydown', handleKeyDown);
+          }, []);
+
+          useEffect(() => {
+            if (!isPlaying || gameOver || score >= WIN_SCORE) return;
+            const moveSnake = setInterval(() => {
+              setSnake(prevSnake => {
+                const head = prevSnake[0]; const newDir = nextDirRef.current; setDir(newDir);
+                const newHead = { x: head.x + newDir.x, y: head.y + newDir.y };
+                if (newHead.x < 0 || newHead.x >= GRID_SIZE || newHead.y < 0 || newHead.y >= GRID_SIZE) { setGameOver(true); return prevSnake; }
+                if (prevSnake.some(seg => seg.x === newHead.x && seg.y === newHead.y)) { setGameOver(true); return prevSnake; }
+                const newSnake = [newHead, ...prevSnake];
+                if (newHead.x === food.x && newHead.y === food.y) { setScore(s => s + 1); setFood(spawnFood(newSnake)); } else { newSnake.pop(); }
+                return newSnake;
+              });
+            }, 120);
+            return () => clearInterval(moveSnake);
+          }, [isPlaying, gameOver, food, spawnFood, score]);
+
+          useEffect(() => {
+            if (score >= WIN_SCORE) { setIsPlaying(false); setTimeout(() => { alert("Nervesignalet nådde fram til neste celle!"); onComplete("SYNAPSE"); }, 300); }
+          }, [score, onComplete]);
+
+          const handleTouchDir = (dx, dy) => {
+              const currentDir = nextDirRef.current;
+              if (dx !== 0 && currentDir.x !== -dx) nextDirRef.current = { x: dx, y: 0 };
+              if (dy !== 0 && currentDir.y !== -dy) nextDirRef.current = { x: 0, y: dy };
+          };
+
+          return (
+            <div className="bg-slate-800 rounded-xl p-6 border border-slate-700 flex flex-col items-center">
+              <div className="w-full max-w-2xl">
+                <button onClick={onBack} className="text-slate-400 hover:text-white mb-4 flex items-center gap-2 transition-colors">⬅ Tilbake til Sektorene</button>
+                <h2 className="text-3xl font-bold text-emerald-400 mb-4 flex items-center gap-3"><span className="text-4xl">⚡</span> Sektor 2: Nervesystemet</h2>
+                <p className="mb-6 text-slate-300 bg-slate-900 p-4 rounded-lg border border-slate-700">
+                  Du er en <strong>nerveimpuls</strong> som reiser nedover et akson. Samle {WIN_SCORE} signalmolekyler for å bygge opp nok styrke til å krysse synapsen. Ikke treff "hjernebarken" (veggene) eller deg selv! Bruk piltastene eller knappene.<br/>
+                  <span className="text-red-400 font-bold">Advarsel:</span> Krasjer du får du hele 2 minutter tidsstraff!
+                </p>
+              </div>
+              <div className="flex justify-between items-center w-full max-w-md mb-2 px-2">
+                <div className="font-bold text-xl">Signalstyrke: <span className="text-emerald-400">{score}/{WIN_SCORE}</span></div>
+                {(!isPlaying || gameOver) && score < WIN_SCORE && (
+                  <button onClick={startGame} className="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded font-bold shadow">{gameOver ? 'Prøv Igjen' : 'Start Impuls'}</button>
+                )}
+              </div>
+              <div className="bg-slate-950 border-4 border-slate-600 rounded" style={{ display: 'grid', gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`, width: '100%', maxWidth: '400px', aspectRatio: '1/1' }}>
+                {Array.from({ length: GRID_SIZE * GRID_SIZE }).map((_, i) => {
+                  const x = i % GRID_SIZE; const y = Math.floor(i / GRID_SIZE);
+                  const isSnake = snake.some(s => s.x === x && s.y === y);
+                  const isHead = snake[0].x === x && snake[0].y === y;
+                  const isFood = food.x === x && food.y === y;
+                  let bgClass = 'bg-transparent';
+                  if (isHead) bgClass = 'bg-emerald-400 rounded-sm'; else if (isSnake) bgClass = 'bg-emerald-600 rounded-sm'; else if (isFood) bgClass = 'bg-red-500 rounded-full scale-75 transform';
+                  return <div key={i} className={`w-full h-full ${bgClass}`} />
+                })}
+              </div>
+              {score >= WIN_SCORE && <div className="mt-6 text-center"><p className="text-2xl font-bold text-emerald-400">✅ Sektor Fullført!</p></div>}
+              <div className="grid grid-cols-3 gap-2 mt-6 w-48 sm:hidden">
+                <div />
+                <button className="bg-slate-700 p-4 rounded active:bg-slate-600 flex justify-center items-center text-2xl" onClick={() => handleTouchDir(0, -1)}>⬆️</button>
+                <div />
+                <button className="bg-slate-700 p-4 rounded active:bg-slate-600 flex justify-center items-center text-2xl" onClick={() => handleTouchDir(-1, 0)}>⬅️</button>
+                <button className="bg-slate-700 p-4 rounded active:bg-slate-600 flex justify-center items-center text-2xl" onClick={() => handleTouchDir(0, 1)}>⬇️</button>
+                <button className="bg-slate-700 p-4 rounded active:bg-slate-600 flex justify-center items-center text-2xl" onClick={() => handleTouchDir(1, 0)}>➡️</button>
+              </div>
+            </div>
+          );
+        }
+
+        function Room3Quiz({ onComplete, applyPenalty, onBack }) {
+          const [shuffledQuestions, setShuffledQuestions] = useState([]);
+          const [answers, setAnswers] = useState([]);
+          const [showErrors, setShowErrors] = useState(false);
+          const [feedback, setFeedback] = useState(null);
+
+          useEffect(() => {
+            const shuffleArray = (arr) => [...arr].sort(() => Math.random() - 0.5);
+            const randomized = shuffleArray(QUIZ_QUESTIONS).map(q => ({ ...q, options: shuffleArray(q.options) }));
+            setShuffledQuestions(randomized); setAnswers(new Array(randomized.length).fill(null));
+          }, []);
+
+          const handleSelect = (qIndex, optIndex) => {
+            const newAnswers = [...answers]; newAnswers[qIndex] = optIndex; setAnswers(newAnswers); setShowErrors(false); setFeedback(null);
+          };
+
+          const checkAnswers = () => {
+            let wrongCount = 0;
+            answers.forEach((ansIndex, qIndex) => {
+              if (ansIndex === null) wrongCount++;
+              else if (shuffledQuestions[qIndex].options[ansIndex] !== shuffledQuestions[qIndex].correct) wrongCount++;
+            });
+            if (wrongCount === 0) {
+              setFeedback({ type: 'success', msg: 'Perfekt score! Passordet er låst opp.' });
+              setTimeout(() => { alert("Perfekt score! Du har mesterlig kunnskap om biologi."); onComplete("HYPOFYSE"); }, 300);
+            } else {
+              setShowErrors(true); applyPenalty(wrongCount * 60);
+              setFeedback({ type: 'error', msg: `Du hadde ${wrongCount} feil. Dette ga deg ${wrongCount} minutt(er) tidsstraff! Se over boksene og prøv igjen.` });
+            }
+          };
+
+          if (shuffledQuestions.length === 0) return <div>Laster systemet...</div>;
+
+          return (
+            <div className="bg-slate-800 rounded-xl p-6 border border-slate-700 relative">
+              <button onClick={onBack} className="text-slate-400 hover:text-white mb-4 flex items-center gap-2 transition-colors">⬅ Tilbake til Sektorene</button>
+              <h2 className="text-3xl font-bold text-emerald-400 mb-4 flex items-center gap-3"><span className="text-4xl">🩸</span> Sektor 3: Hormonkammeret</h2>
+              <p className="mb-6 text-slate-300 bg-slate-900 p-4 rounded-lg border border-slate-700">
+                Hoveddatamaskinen krever at du består kjertel-quizen med <strong>100% riktige svar</strong>. Bruk tekstene du har lest til å finne svarene hvis du er usikker. <br/>
+                <span className="text-red-400 font-bold">Advarsel:</span> Du får 1 minutt tidsstraff for HVER ENESTE feil når du trykker på "Valider Svar"!
+              </p>
+              <div className="space-y-8 mb-24">
+                {shuffledQuestions.map((q, qIndex) => {
+                  const selectedText = answers[qIndex] !== null ? q.options[answers[qIndex]] : null;
+                  const isQuestionCorrect = selectedText === q.correct;
+                  let questionBgClass = 'bg-slate-900 border-slate-700';
+                  if (showErrors) questionBgClass = isQuestionCorrect ? 'bg-emerald-900/20 border-emerald-500' : 'bg-red-900/30 border-red-500';
+
+                  return (
+                    <div key={qIndex} className={`p-4 rounded-lg border transition-colors duration-300 ${questionBgClass}`}>
+                      <p className="font-bold mb-3 text-lg">{qIndex + 1}. {q.q}</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {q.options.map((opt, optIndex) => {
+                          const isSelected = answers[qIndex] === optIndex;
+                          const isError = showErrors && isSelected && q.correct !== opt;
+                          const isSuccess = showErrors && isSelected && q.correct === opt;
+                          let btnClass = "text-left px-4 py-3 rounded border transition-colors ";
+                          if (isError) btnClass += "bg-red-600 border-red-500";
+                          else if (isSuccess) btnClass += "bg-emerald-600 border-emerald-500";
+                          else if (isSelected) btnClass += "bg-slate-600 border-slate-400";
+                          else btnClass += "bg-slate-800 border-slate-600 hover:bg-slate-700";
+                          return <button key={optIndex} onClick={() => handleSelect(qIndex, optIndex)} className={btnClass}>{opt}</button>
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex flex-col sm:flex-row justify-between items-center absolute bottom-0 left-0 right-0 sm:bottom-4 sm:left-4 sm:right-4 bg-slate-900/95 backdrop-blur p-4 rounded-b-xl sm:rounded-xl border-t sm:border border-slate-700 shadow-2xl z-10">
+                <div className="flex-1 mb-3 sm:mb-0 mr-0 sm:mr-4 text-center sm:text-left">
+                  {feedback ? <p className={`font-bold text-lg ${feedback.type === 'error' ? 'text-red-400 animate-pulse' : 'text-emerald-400'}`}>{feedback.type === 'error' ? '❌' : '✅'} {feedback.msg}</p> : <p className="text-slate-400 italic">Svar på alle spørsmålene for å validere...</p>}
+                </div>
+                <button onClick={checkAnswers} disabled={answers.includes(null)} className={`w-full sm:w-auto py-3 px-8 rounded-xl font-bold text-lg shadow-lg whitespace-nowrap transition-all ${answers.includes(null) ? 'bg-slate-700 text-slate-500 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-500/30 hover:scale-105'}`}>Valider Svar</button>
+              </div>
+            </div>
+          );
+        }
+
+        function FinalRoom({ codes, onWin, setView }) {
+          const [input1, setInput1] = useState(''); const [input2, setInput2] = useState(''); const [input3, setInput3] = useState('');
+          const [error, setError] = useState(false);
+          const checkCodes = (e) => {
+            e.preventDefault();
+            if (input1.toUpperCase().trim() === codes.r1 && input2.toUpperCase().trim() === codes.r2 && input3.toUpperCase().trim() === codes.r3) onWin();
+            else { setError(true); setTimeout(() => setError(false), 2000); }
+          };
+          return (
+            <div className="bg-slate-800 rounded-xl p-8 border border-slate-700 max-w-2xl mx-auto mt-10 shadow-2xl">
+              <button onClick={() => setView('hub')} className="text-slate-400 hover:text-white mb-6 flex items-center gap-2">⬅ Tilbake til Sektorene</button>
+              <div className="text-center mb-8"><h2 className="text-4xl font-bold text-red-500 mb-2">Hoveddatamaskin</h2><p className="text-slate-400">Skriv inn de tre passordene for å overstyre selvdestruksjonen og låse opp utgangsdøren.</p></div>
+              <form onSubmit={checkCodes} className="space-y-6">
+                <div><label className="block text-sm font-bold text-emerald-400 mb-2 uppercase tracking-wider">Passord 1 (Celle-laben)</label><input type="text" value={input1} onChange={(e) => setInput1(e.target.value)} className="w-full bg-slate-900 border border-slate-600 rounded p-4 text-xl uppercase tracking-widest focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none" placeholder="......" /></div>
+                <div><label className="block text-sm font-bold text-emerald-400 mb-2 uppercase tracking-wider">Passord 2 (Nervesenteret)</label><input type="text" value={input2} onChange={(e) => setInput2(e.target.value)} className="w-full bg-slate-900 border border-slate-600 rounded p-4 text-xl uppercase tracking-widest focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none" placeholder="......" /></div>
+                <div><label className="block text-sm font-bold text-emerald-400 mb-2 uppercase tracking-wider">Passord 3 (Hormonkammeret)</label><input type="text" value={input3} onChange={(e) => setInput3(e.target.value)} className="w-full bg-slate-900 border border-slate-600 rounded p-4 text-xl uppercase tracking-widest focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none" placeholder="......" /></div>
+                {error && <p className="text-red-500 font-bold text-center bg-red-900/30 p-2 rounded">Ugyldige passord. Tilgang nektet.</p>}
+                <button type="submit" className="w-full bg-red-600 hover:bg-red-500 text-white font-bold py-4 rounded-lg shadow-lg shadow-red-600/30 text-xl transition-transform active:scale-95">INITIER RØMNING</button>
+              </form>
+            </div>
+          );
+        }
+
+        function WinView({ timeLeft, formatTime }) {
+          return (
+            <div className="bg-emerald-900 rounded-xl p-10 border-2 border-emerald-400 text-center mt-10 shadow-emerald-500/50 shadow-2xl">
+              <div className="text-6xl mb-6">🔓 🎉</div><h1 className="text-5xl font-bold text-white mb-4">SYSTEM DEAKTIVERT!</h1><p className="text-2xl text-emerald-200 mb-8">Gratulerer! Dørene er åpne og dere har kommet dere trygt ut.</p>
+              <div className="bg-emerald-950 p-6 rounded-lg inline-block text-left mb-8">
+                <h3 className="text-emerald-400 font-bold mb-2">Oppdragsrapport:</h3>
+                <ul className="text-emerald-100 space-y-2 text-lg"><li>✔ Identifisert cellekomponenter</li><li>✔ Ledet nerveimpuls gjennom aksonet</li><li>✔ Demonstrert avansert kjennskap til hormonsystemet</li></ul>
+              </div>
+              <p className="text-xl">Gjenstående tid: <strong className="text-white font-mono bg-emerald-800 px-3 py-1 rounded">{formatTime(timeLeft)}</strong></p>
+            </div>
+          );
+        }
+
+        function LoseView() {
+          return (
+            <div className="bg-red-950 rounded-xl p-10 border-2 border-red-500 text-center mt-10 shadow-red-500/50 shadow-2xl">
+              <div className="text-6xl mb-6">💥 💀</div><h1 className="text-5xl font-bold text-white mb-4">TIDEN ER UTE!</h1><p className="text-2xl text-red-200 mb-8">Laboratoriet har låst seg for alltid. Kunnskapen deres var ikke rask nok.</p>
+              <p className="text-slate-400 italic">Systemet er permanent deaktivert.</p>
+            </div>
+          );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
